@@ -1,0 +1,269 @@
+// STech - mô hình dữ liệu
+// Local dùng SQLite. Khi triển khai cloud: đổi provider = "postgresql" và DATABASE_URL tương ứng.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Brand {
+  id       Int       @id @default(autoincrement())
+  name     String
+  slug     String    @unique
+  color    String    @default("#1e3a8a")
+  products Product[]
+}
+
+model Category {
+  id       Int       @id @default(autoincrement())
+  name     String
+  slug     String    @unique
+  kind     String // phone | laptop | tablet | watch | accessory | pc | used
+  sort     Int       @default(0)
+  products Product[]
+}
+
+model Product {
+  id            Int       @id @default(autoincrement())
+  name          String
+  slug          String    @unique
+  brandId       Int
+  brand         Brand     @relation(fields: [brandId], references: [id])
+  categoryId    Int
+  category      Category  @relation(fields: [categoryId], references: [id])
+  kind          String
+  price         Int // giá thấp nhất trong các biến thể (để lọc / sắp xếp)
+  originalPrice Int
+  description   String // HTML bài đánh giá
+  specs         String // JSON: [{group, items:[{label,value}]}]
+  summarySpecs  String // JSON: [{label,value}]
+  promotions    String // JSON: string[]
+  boxContents   String
+  warranty      String
+  videoId       String?
+  needs         String    @default("") // csv: gaming,camera,battery,thin,office
+  // Thông số phục vụ bộ lọc
+  ram           Int?
+  storage       Int?
+  refreshRate   Int?
+  battery       Int?
+  has5G         Boolean   @default(false)
+  cpu           String?
+  gpu           String? // "roi" | "onboard"
+  screenSize    Float?
+  chargePower   Int?
+  port          String?
+  // Hiển thị
+  rating        Float     @default(0)
+  reviewCount   Int       @default(0)
+  soldCount     Int       @default(0)
+  featured      Boolean   @default(false)
+  isUsed        Boolean   @default(false)
+  installment0  Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  variants      Variant[]
+  reviews       Review[]
+  questions     Question[]
+}
+
+// Mỗi biến thể = 1 SKU (dung lượng + màu)
+model Variant {
+  id            Int             @id @default(autoincrement())
+  productId     Int
+  product       Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sku           String          @unique
+  version       String // "128GB", "16GB/512GB"...
+  color         String
+  colorHex      String
+  price         Int
+  originalPrice Int
+  inventories   Inventory[]
+  flashItems    FlashSaleItem[]
+  orderItems    OrderItem[]
+  imeis         Imei[]
+}
+
+model Store {
+  id          Int         @id @default(autoincrement())
+  name        String
+  province    String
+  district    String
+  address     String
+  phone       String
+  isWarehouse Boolean     @default(false)
+  inventories Inventory[]
+  orders      Order[]
+}
+
+model Inventory {
+  variantId Int
+  storeId   Int
+  quantity  Int
+  variant   Variant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  store     Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@id([variantId, storeId])
+}
+
+model Imei {
+  id          Int        @id @default(autoincrement())
+  code        String     @unique
+  variantId   Int
+  variant     Variant    @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  orderItemId Int?
+  orderItem   OrderItem? @relation(fields: [orderItemId], references: [id])
+  soldAt      DateTime?
+}
+
+model FlashSale {
+  id      Int             @id @default(autoincrement())
+  name    String
+  startAt DateTime
+  endAt   DateTime
+  active  Boolean         @default(true)
+  items   FlashSaleItem[]
+}
+
+model FlashSaleItem {
+  id          Int       @id @default(autoincrement())
+  flashSaleId Int
+  flashSale   FlashSale @relation(fields: [flashSaleId], references: [id], onDelete: Cascade)
+  variantId   Int
+  variant     Variant   @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  salePrice   Int
+  quota       Int
+  sold        Int       @default(0)
+}
+
+model Coupon {
+  id          Int     @id @default(autoincrement())
+  code        String  @unique
+  description String
+  type        String // percent | fixed
+  value       Int
+  minOrder    Int     @default(0)
+  maxDiscount Int     @default(0)
+  active      Boolean @default(true)
+}
+
+model Customer {
+  id        Int      @id @default(autoincrement())
+  phone     String   @unique
+  name      String
+  email     String?
+  province  String?
+  district  String?
+  address   String?
+  points    Int      @default(0)
+  totalSpent Int     @default(0)
+  createdAt DateTime @default(now())
+  orders    Order[]
+}
+
+model Order {
+  id             Int         @id @default(autoincrement())
+  code           String      @unique
+  customerId     Int?
+  customer       Customer?   @relation(fields: [customerId], references: [id])
+  customerName   String
+  phone          String
+  email          String?
+  deliveryMethod String // delivery | pickup
+  province       String
+  district       String
+  address        String?
+  storeId        Int?
+  store          Store?      @relation(fields: [storeId], references: [id])
+  paymentMethod  String // cod | bank | vnpay | momo | zalopay | card | installment
+  paymentStatus  String      @default("unpaid") // unpaid | paid
+  status         String      @default("pending") // pending | preparing | shipping | completed | returned | cancelled
+  subtotal       Int
+  discount       Int         @default(0)
+  pointsUsed     Int         @default(0)
+  shippingFee    Int         @default(0)
+  total          Int
+  couponCode     String?
+  vatInvoice     String? // JSON {company, taxCode, address, email}
+  extraServices  String      @default("") // csv: multi_device,data_transfer
+  installment    String? // JSON {company, prepayPercent, months, monthly}
+  note           String?
+  holdUntil      DateTime?
+  expectedAt     DateTime?
+  createdAt      DateTime    @default(now())
+  items          OrderItem[]
+  history        OrderHistory[]
+}
+
+model OrderItem {
+  id           Int     @id @default(autoincrement())
+  orderId      Int
+  order        Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variantId    Int
+  variant      Variant @relation(fields: [variantId], references: [id])
+  productName  String
+  variantLabel String
+  price        Int
+  quantity     Int
+  imeis        Imei[]
+}
+
+model OrderHistory {
+  id        Int      @id @default(autoincrement())
+  orderId   Int
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    String
+  note      String?
+  by        String?
+  createdAt DateTime @default(now())
+}
+
+model Review {
+  id        Int      @id @default(autoincrement())
+  productId Int
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name      String
+  rating    Int
+  content   String
+  hasPhoto  Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model Question {
+  id        Int      @id @default(autoincrement())
+  productId Int
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name      String
+  content   String
+  answer    String?
+  createdAt DateTime @default(now())
+}
+
+model Article {
+  id        Int      @id @default(autoincrement())
+  title     String
+  slug      String   @unique
+  excerpt   String
+  content   String
+  tag       String
+  createdAt DateTime @default(now())
+}
+
+model OtpCode {
+  id        Int      @id @default(autoincrement())
+  phone     String
+  code      String
+  expiresAt DateTime
+  used      Boolean  @default(false)
+}
+
+model StaffUser {
+  id           Int    @id @default(autoincrement())
+  username     String @unique
+  name         String
+  passwordHash String
+  role         String // admin | warehouse | branch | editor
+}
